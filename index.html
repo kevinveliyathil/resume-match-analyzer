@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Resume Match Analyzer — Privacy-First ATS &amp; Skill Gap Checker</title>
+    <meta
+      name="description"
+      content="Open-source, 100% client-side resume and job description match analyzer. Check keyword overlap, quantified impact, ATS readability, and skill gaps."
+    />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="container header-inner">
+        <div class="brand">
+          <span class="brand-icon" aria-hidden="true">🎯</span>
+          <div>
+            <h1>Resume Match Analyzer</h1>
+            <p class="subtitle">100% client-side ATS, skill gap &amp; impact analyzer</p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <span class="privacy-pill" title="All analysis runs locally in your browser">
+            🔒 Local &amp; Private
+          </span>
+          <button id="themeToggle" class="btn btn-ghost" type="button" aria-label="Toggle color theme">
+            🌙 Dark
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="container main-content">
+      <section class="toolbar" aria-label="Sample presets">
+        <div class="toolbar-left">
+          <span class="toolbar-label">Try a sample:</span>
+          <button class="btn btn-chip" type="button" data-preset="frontend">Frontend Engineer</button>
+          <button class="btn btn-chip" type="button" data-preset="data">Data Scientist</button>
+          <button class="btn btn-chip" type="button" data-preset="product">Product Manager</button>
+        </div>
+        <button id="clearBtn" class="btn btn-ghost btn-sm" type="button">Clear All</button>
+      </section>
+
+      <section class="input-grid" aria-label="Resume and Job Description Inputs">
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <h2>Your Resume</h2>
+              <p class="muted">Upload a PDF / TXT / MD file or paste your resume text</p>
+            </div>
+            <span id="resumeWordCount" class="count-pill">0 words</span>
+          </div>
+
+          <label id="resumeDropzone" class="dropzone" for="resumeFileInput">
+            <input
+              id="resumeFileInput"
+              type="file"
+              accept=".pdf,.txt,.md,application/pdf,text/plain,text/markdown"
+              hidden
+            />
+            <span class="dropzone-title">📄 Drop PDF, TXT, or MD here, or <u>browse</u></span>
+            <span id="uploadStatus" class="dropzone-status muted"></span>
+          </label>
+
+          <textarea
+            id="resumeInput"
+            rows="14"
+            placeholder="Paste your resume text here (Summary, Experience, Skills, Education)..."
+            aria-label="Resume text"
+          ></textarea>
+        </article>
+
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <h2>Target Job Description</h2>
+              <p class="muted">Paste the full job posting including requirements &amp; responsibilities</p>
+            </div>
+            <span id="jobWordCount" class="count-pill">0 words</span>
+          </div>
+
+          <textarea
+            id="jobInput"
+            class="jd-textarea"
+            rows="18"
+            placeholder="Paste the target job description here..."
+            aria-label="Job description text"
+          ></textarea>
+        </article>
+      </section>
+
+      <div class="cta-bar">
+        <button id="analyzeBtn" class="btn btn-primary btn-lg" type="button">
+          Analyze Match Score
+        </button>
+      </div>
+
+      <div id="errorBanner" class="error-banner" role="alert" hidden></div>
+
+      <section id="resultsSection" class="results-section" aria-live="polite" hidden>
+        <div class="results-top-grid">
+          <article class="card score-card">
+            <div class="score-ring-wrap">
+              <svg class="score-ring" viewBox="0 0 120 120" aria-hidden="true">
+                <circle class="score-ring-bg" cx="60" cy="60" r="52" />
+                <circle id="scoreRingFill" class="score-ring-fill" cx="60" cy="60" r="52" />
+              </svg>
+              <div class="score-ring-center">
+                <span id="overallScoreValue" class="score-number">0%</span>
+                <span class="score-caption">Match</span>
+              </div>
+            </div>
+            <div class="score-meta">
+              <span id="scoreTierBadge" class="tier-badge">Strong Match</span>
+              <h2>Overall Compatibility</h2>
+              <p id="scoreSummaryText" class="muted"></p>
+              <div class="export-actions">
+                <button id="exportMdBtn" class="btn btn-secondary btn-sm" type="button">
+                  ⬇ Export Markdown
+                </button>
+                <button id="exportJsonBtn" class="btn btn-ghost btn-sm" type="button">
+                  ⬇ Export JSON
+                </button>
+              </div>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-header">
+              <h2>Score Breakdown</h2>
+              <span class="muted">Weighted ATS model</span>
+            </div>
+            <div id="breakdownBars" class="breakdown-bars"></div>
+          </article>
+        </div>
+
+        <div class="skills-grid">
+          <article class="card">
+            <div class="card-header">
+              <h3>✅ Matched Skills</h3>
+              <span id="matchedCountBadge" class="count-pill count-good">0</span>
+            </div>
+            <div id="matchedSkillsList" class="chip-wrap"></div>
+          </article>
+
+          <article class="card">
+            <div class="card-header">
+              <h3>⚠️ Missing Skills</h3>
+              <div class="card-header-right">
+                <button id="copyMissingBtn" class="btn btn-ghost btn-xs" type="button">
+                  Copy Missing
+                </button>
+                <span id="missingCountBadge" class="count-pill count-warn">0</span>
+              </div>
+            </div>
+            <div id="missingSkillsList" class="chip-wrap"></div>
+          </article>
+        </div>
+
+        <article class="card">
+          <div class="card-header">
+            <h3>✨ Additional Skills on Your Resume</h3>
+            <span class="muted">Recognized skills not explicitly listed in the posting</span>
+          </div>
+          <div id="bonusSkillsList" class="chip-wrap"></div>
+        </article>
+
+        <div class="insights-grid">
+          <article class="card">
+            <div class="card-header">
+              <h3>💡 Actionable Recommendations</h3>
+            </div>
+            <ul id="recommendationsList" class="rec-list"></ul>
+          </article>
+
+          <article class="card">
+            <div class="card-header">
+              <h3>📋 ATS Structure &amp; Quality</h3>
+            </div>
+            <ul id="atsChecklist" class="check-list"></ul>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <span>Open Source • MIT License • Runs 100% locally in your browser</span>
+      </div>
+    </footer>
+
+    <script type="module" src="src/app.js"></script>
+  </body>
+</html>
