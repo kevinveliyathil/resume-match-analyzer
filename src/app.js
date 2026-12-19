@@ -14,11 +14,13 @@ const el = {
   resumeWordCount: document.getElementById("resumeWordCount"),
   jobWordCount: document.getElementById("jobWordCount"),
   analyzeBtn: document.getElementById("analyzeBtn"),
+  liveModeToggle: document.getElementById("liveModeToggle"),
   errorBanner: document.getElementById("errorBanner"),
   resultsSection: document.getElementById("resultsSection"),
   scoreRingFill: document.getElementById("scoreRingFill"),
   overallScoreValue: document.getElementById("overallScoreValue"),
   scoreTierBadge: document.getElementById("scoreTierBadge"),
+  scoreDeltaBadge: document.getElementById("scoreDeltaBadge"),
   scoreSummaryText: document.getElementById("scoreSummaryText"),
   breakdownBars: document.getElementById("breakdownBars"),
   matchedSkillsList: document.getElementById("matchedSkillsList"),
@@ -26,6 +28,12 @@ const el = {
   bonusSkillsList: document.getElementById("bonusSkillsList"),
   matchedCountBadge: document.getElementById("matchedCountBadge"),
   missingCountBadge: document.getElementById("missingCountBadge"),
+  contextCard: document.getElementById("contextCard"),
+  contextTabs: document.querySelectorAll("[data-context-tab]"),
+  contextFilterBar: document.getElementById("contextFilterBar"),
+  contextFilterLabel: document.getElementById("contextFilterLabel"),
+  clearContextFilterBtn: document.getElementById("clearContextFilterBtn"),
+  contextList: document.getElementById("contextList"),
   recommendationsList: document.getElementById("recommendationsList"),
   atsChecklist: document.getElementById("atsChecklist"),
   copyMissingBtn: document.getElementById("copyMissingBtn"),
@@ -34,7 +42,20 @@ const el = {
 };
 
 let lastResult = null;
+let baselineScore = null;
+let activeContextTab = "missing";
+let focusedSkill = null;
+let liveDebounceTimer = null;
+
 const RING_CIRCUMFERENCE = 2 * Math.PI * 52;
+
+function escapeHtml(str) {
+  return String(str)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
 
 function countWords(text) {
   const trimmed = text.trim();
@@ -92,7 +113,7 @@ function renderBreakdown(breakdown) {
     .join("");
 }
 
-function renderChipGroup(container, items, variant, emptyText) {
+function renderChipGroup(container, items, variant, emptyText, interactiveTab = null) {
   if (!items.length) {
     container.innerHTML = `<p class="muted empty-note">${emptyText}</p>`;
     return;
@@ -101,19 +122,72 @@ function renderChipGroup(container, items, variant, emptyText) {
     .map((item) => {
       const priorityTag =
         item.priority && item.priority !== "core"
-          ? `<span class="chip-tag">${item.priority}</span>`
+          ? `<span class="chip-tag">${escapeHtml(item.priority)}</span>`
           : "";
+      if (interactiveTab) {
+        return `<button type="button" class="chip chip-${variant} chip-interactive" data-focus-skill="${escapeHtml(item.name)}" data-focus-tab="${interactiveTab}" title="View in job description">${escapeHtml(item.name)}${priorityTag}</button>`;
+      }
       return `<span class="chip chip-${variant}">${escapeHtml(item.name)}${priorityTag}</span>`;
     })
     .join("");
 }
 
-function escapeHtml(str) {
-  return String(str)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
+function renderSegments(segments, highlightClass) {
+  return segments
+    .map((seg) =>
+      seg.isMatch
+        ? `<mark class="${highlightClass}">${escapeHtml(seg.text)}</mark>`
+        : escapeHtml(seg.text)
+    )
+    .join("");
+}
+
+function renderSkillContexts() {
+  if (!lastResult) return;
+
+  el.contextTabs.forEach((tab) => {
+    tab.classList.toggle("active", tab.dataset.contextTab === activeContextTab);
+  });
+
+  const allItems = lastResult.skillContexts?.[activeContextTab] || [];
+  const filtered = focusedSkill
+    ? allItems.filter((item) => item.name === focusedSkill)
+    : allItems;
+
+  if (focusedSkill) {
+    el.contextFilterBar.hidden = false;
+    el.contextFilterLabel.textContent = `Focused on "${focusedSkill}"`;
+  } else {
+    el.contextFilterBar.hidden = true;
+  }
+
+  if (!filtered.length) {
+    el.contextList.innerHTML =
+      activeContextTab === "missing"
+        ? `<p class="muted">No missing skills to highlight in the job description.</p>`
+        : `<p class="muted">No matched skills found in the job description yet.</p>`;
+    return;
+  }
+
+  const hlClass = activeContextTab === "missing" ? "hl-missing" : "hl-matched";
+  const badgeVariant = activeContextTab === "missing" ? "count-warn" : "count-good";
+
+  el.contextList.innerHTML = filtered
+    .map((item) => {
+      const snippetsHtml = item.snippets.length
+        ? item.snippets.map((s) => `<li>${renderSegments(s.segments, hlClass)}</li>`).join("")
+        : `<li class="muted">Detected across the job posting.</li>`;
+
+      return `
+        <div class="context-item">
+          <div class="context-item-head">
+            <strong>${escapeHtml(item.name)}</strong>
+            <span class="count-pill ${badgeVariant}">${escapeHtml(item.priority)}</span>
+          </div>
+          <ul class="context-snippets">${snippetsHtml}</ul>
+        </div>`;
+    })
+    .join("");
 }
 
 function renderRecommendations(recs) {
@@ -153,7 +227,30 @@ function renderAtsChecklist(quality) {
     .join("");
 }
 
-function renderResults(result) {
+function updateDeltaBadge(newScore, isLiveUpdate) {
+  if (baselineScore === null || !isLiveUpdate) {
+    baselineScore = newScore;
+    el.scoreDeltaBadge.hidden = true;
+    return;
+  }
+
+  const diff = newScore - baselineScore;
+  if (diff === 0) {
+    el.scoreDeltaBadge.hidden = true;
+    return;
+  }
+
+  el.scoreDeltaBadge.hidden = false;
+  if (diff > 0) {
+    el.scoreDeltaBadge.className = "delta-badge delta-up";
+    el.scoreDeltaBadge.textContent = `+${diff}% live`;
+  } else {
+    el.scoreDeltaBadge.className = "delta-badge delta-down";
+    el.scoreDeltaBadge.textContent = `${diff}% live`;
+  }
+}
+
+function renderResults(result, { scroll = true, isLiveUpdate = false } = {}) {
   lastResult = result;
   el.resultsSection.hidden = false;
 
@@ -165,6 +262,7 @@ function renderResults(result) {
   el.overallScoreValue.textContent = `${result.overallScore}%`;
   el.scoreTierBadge.textContent = result.tier.label;
   el.scoreTierBadge.className = `tier-badge tier-${result.tier.tone}`;
+  updateDeltaBadge(result.overallScore, isLiveUpdate);
 
   const totalSkills = result.skills.totalJobSkills;
   const matchedCount = result.skills.matched.length;
@@ -182,13 +280,15 @@ function renderResults(result) {
     el.matchedSkillsList,
     result.skills.matched,
     "matched",
-    "No matching cataloged skills detected yet."
+    "No matching cataloged skills detected yet.",
+    "matched"
   );
   renderChipGroup(
     el.missingSkillsList,
     result.skills.missing,
     "missing",
-    "Great coverage — no major skill gaps detected!"
+    "Great coverage — no major skill gaps detected!",
+    "missing"
   );
   renderChipGroup(
     el.bonusSkillsList,
@@ -197,20 +297,44 @@ function renderResults(result) {
     "No additional skills detected outside the job posting."
   );
 
+  // Clear stale skill focus if that skill no longer exists in the active tab
+  if (focusedSkill) {
+    const items = result.skillContexts?.[activeContextTab] || [];
+    if (!items.some((i) => i.name === focusedSkill)) {
+      focusedSkill = null;
+    }
+  }
+
+  renderSkillContexts();
   renderRecommendations(result.recommendations);
   renderAtsChecklist(result.quality);
 
-  el.resultsSection.scrollIntoView({ behavior: "smooth", block: "start" });
+  if (scroll) {
+    el.resultsSection.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 }
 
-function runAnalysis() {
+function runAnalysis({ scroll = true, isLiveUpdate = false } = {}) {
   showError("");
   try {
     const result = analyzeResumeMatch(el.resumeInput.value, el.jobInput.value);
-    renderResults(result);
+    renderResults(result, { scroll, isLiveUpdate });
   } catch (err) {
     showError(err.message);
   }
+}
+
+function scheduleLiveAnalysis() {
+  updateWordCounters();
+  if (!el.liveModeToggle.checked) return;
+
+  clearTimeout(liveDebounceTimer);
+  const hasBoth = el.resumeInput.value.trim() && el.jobInput.value.trim();
+  if (!hasBoth) return;
+
+  liveDebounceTimer = setTimeout(() => {
+    runAnalysis({ scroll: false, isLiveUpdate: !el.resultsSection.hidden });
+  }, 220);
 }
 
 async function handleFileUpload(file) {
@@ -222,6 +346,10 @@ async function handleFileUpload(file) {
     el.resumeInput.value = text;
     updateWordCounters();
     el.uploadStatus.textContent = `Loaded ${file.name} (${countWords(text)} words)`;
+    if (el.liveModeToggle.checked && el.jobInput.value.trim()) {
+      baselineScore = null;
+      runAnalysis({ scroll: false });
+    }
   } catch (err) {
     el.uploadStatus.textContent = "";
     showError(err.message);
@@ -248,11 +376,14 @@ el.presetButtons.forEach((btn) => {
   btn.addEventListener("click", () => {
     const preset = SAMPLE_PRESETS[btn.dataset.preset];
     if (!preset) return;
+    baselineScore = null;
+    focusedSkill = null;
+    activeContextTab = "missing";
     el.resumeInput.value = preset.resume;
     el.jobInput.value = preset.job;
     el.uploadStatus.textContent = `Loaded "${preset.label}" sample`;
     updateWordCounters();
-    runAnalysis();
+    runAnalysis({ scroll: true, isLiveUpdate: false });
   });
 });
 
@@ -261,14 +392,45 @@ el.clearBtn.addEventListener("click", () => {
   el.jobInput.value = "";
   el.uploadStatus.textContent = "";
   el.resultsSection.hidden = true;
+  el.scoreDeltaBadge.hidden = true;
   lastResult = null;
+  baselineScore = null;
+  focusedSkill = null;
   showError("");
   updateWordCounters();
 });
 
-el.resumeInput.addEventListener("input", updateWordCounters);
-el.jobInput.addEventListener("input", updateWordCounters);
-el.analyzeBtn.addEventListener("click", runAnalysis);
+el.resumeInput.addEventListener("input", scheduleLiveAnalysis);
+el.jobInput.addEventListener("input", scheduleLiveAnalysis);
+el.analyzeBtn.addEventListener("click", () => {
+  baselineScore = null;
+  runAnalysis({ scroll: true, isLiveUpdate: false });
+});
+
+el.contextTabs.forEach((tab) => {
+  tab.addEventListener("click", () => {
+    activeContextTab = tab.dataset.contextTab;
+    focusedSkill = null;
+    renderSkillContexts();
+  });
+});
+
+el.clearContextFilterBtn.addEventListener("click", () => {
+  focusedSkill = null;
+  renderSkillContexts();
+});
+
+function handleSkillChipClick(event) {
+  const btn = event.target.closest("[data-focus-skill]");
+  if (!btn) return;
+  focusedSkill = btn.dataset.focusSkill;
+  activeContextTab = btn.dataset.focusTab;
+  renderSkillContexts();
+  el.contextCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+el.matchedSkillsList.addEventListener("click", handleSkillChipClick);
+el.missingSkillsList.addEventListener("click", handleSkillChipClick);
 
 el.resumeFileInput.addEventListener("change", (e) => {
   handleFileUpload(e.target.files?.[0]);

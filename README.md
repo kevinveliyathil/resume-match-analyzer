@@ -11,6 +11,8 @@ No accounts, no backend servers, and no tracking — your resume text and PDFs n
   - **Content Relevance (25%):** Computes normalized term-frequency cosine similarity across meaningful domain terms.
   - **Impact & Metrics (15%):** Detects quantified achievements (`%`, `$`, `x`, user counts) and strong action verbs.
   - **ATS Structure (15%):** Checks contact details, links, bullet formatting, word count range, and standard section headings.
+- **Live Edit Mode & Score Delta:** Toggle auto-recalculation as you edit your resume or job description and watch your live score delta (`+X%`) update in real time.
+- **Keyword Context Highlighting:** Inspect the exact job description lines where each missing or matched skill appears, or click any skill chip to jump straight to its context.
 - **PDF, TXT & Markdown Upload:** Drag and drop a `.pdf`, `.txt`, or `.md` resume or paste text directly.
 - **One-Click Sample Presets:** Test immediately with Frontend Engineer, Data Scientist, or Product Manager examples.
 - **Actionable Recommendations & Export:** Prioritized suggestions plus downloadable Markdown and JSON reports.

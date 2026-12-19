@@ -5,8 +5,10 @@ import {
   analyzeResumeMatch,
   computeCosineSimilarity,
   evaluateResumeQuality,
+  extractSkillContexts,
   extractSkills,
   getScoreTier,
+  highlightSkillSegments,
   toMarkdownReport
 } from "../src/analyzer.js";
 import { SAMPLE_PRESETS } from "../src/sampleData.js";
@@ -88,4 +90,25 @@ test("getScoreTier maps ranges cleanly and toMarkdownReport formats summary", ()
   const md = toMarkdownReport(result);
   assert.match(md, /# Resume Match Analysis Report/);
   assert.match(md, /Overall Match Score:/);
+});
+
+test("highlightSkillSegments splits matching skill aliases cleanly without altering text", () => {
+  const segments = highlightSkillSegments("Deploy services using K8s and Docker.", "kubernetes");
+  assert.equal(segments.map((s) => s.text).join(""), "Deploy services using K8s and Docker.");
+  assert.deepEqual(
+    segments.filter((s) => s.isMatch).map((s) => s.text),
+    ["K8s"]
+  );
+});
+
+test("extractSkillContexts returns highlighted JD snippets for missing and matched skills", () => {
+  const result = analyzeResumeMatch(SAMPLE_PRESETS.frontend.resume, SAMPLE_PRESETS.frontend.job);
+  const missingContext = result.skillContexts.missing.find((c) => c.name === "graphql");
+  assert.ok(missingContext, "Expected graphql in missing skillContexts for frontend preset");
+  assert.ok(missingContext.snippets.length >= 1);
+  assert.ok(missingContext.snippets[0].segments.some((seg) => seg.isMatch && /graphql/i.test(seg.text)));
+
+  const manual = extractSkillContexts("- Build CI/CD workflows", [{ name: "ci/cd", priority: "core" }]);
+  assert.equal(manual[0].snippets.length, 1);
+  assert.equal(manual[0].snippets[0].text, "Build CI/CD workflows");
 });

@@ -110,18 +110,79 @@ function extractDomainKeywords(jobText, knownSkillMap, limit = 12) {
 }
 
 /**
- * Determines whether a skill appears in a "required" vs "preferred" JD line.
+ * Builds a regex matching a canonical skill and all of its recognized aliases.
  */
-function classifySkillPriority(jobText, skill) {
-  const lines = jobText.split(/\r?\n/);
+function buildSkillRegex(skill, flags = "i") {
   const variants = [skill];
   for (const [alias, canonical] of Object.entries(SKILL_ALIASES)) {
     if (canonical === skill) variants.push(alias);
   }
-  const skillRegex = new RegExp(
+  variants.sort((a, b) => b.length - a.length);
+  return new RegExp(
     variants.map((v) => `(?<![a-z0-9+#])${escapeRegex(v)}(?![a-z0-9+#]|\\.[a-z0-9])`).join("|"),
-    "i"
+    flags
   );
+}
+
+/**
+ * Splits a sentence/line into safe text and match segments for highlighting.
+ */
+export function highlightSkillSegments(line, skill) {
+  if (!line) return [];
+  const regex = buildSkillRegex(skill, "gi");
+  const segments = [];
+  let lastIndex = 0;
+
+  for (const match of line.matchAll(regex)) {
+    const start = match.index ?? 0;
+    if (start > lastIndex) {
+      segments.push({ text: line.slice(lastIndex, start), isMatch: false });
+    }
+    segments.push({ text: match[0], isMatch: true });
+    lastIndex = start + match[0].length;
+  }
+
+  if (lastIndex < line.length) {
+    segments.push({ text: line.slice(lastIndex), isMatch: false });
+  }
+  return segments;
+}
+
+/**
+ * Extracts job description lines/bullets showing where each skill is requested.
+ */
+export function extractSkillContexts(jobText, skills, maxSnippetsPerSkill = 2) {
+  const cleanLines = (jobText || "")
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^\s*(?:[-*•▪◦]|\d+\.)\s+/, "").trim())
+    .filter((line) => line.length >= 6);
+
+  return skills.map((skillObj) => {
+    const regex = buildSkillRegex(skillObj.name, "i");
+    const snippets = [];
+    for (const line of cleanLines) {
+      if (regex.test(line)) {
+        snippets.push({
+          text: line,
+          segments: highlightSkillSegments(line, skillObj.name)
+        });
+        if (snippets.length >= maxSnippetsPerSkill) break;
+      }
+    }
+    return {
+      name: skillObj.name,
+      priority: skillObj.priority,
+      snippets
+    };
+  });
+}
+
+/**
+ * Determines whether a skill appears in a "required" vs "preferred" JD line.
+ */
+function classifySkillPriority(jobText, skill) {
+  const lines = jobText.split(/\r?\n/);
+  const skillRegex = buildSkillRegex(skill, "i");
 
   let inRequiredSection = false;
   let inPreferredSection = false;
@@ -455,6 +516,10 @@ export function analyzeResumeMatch(resumeText, jobText) {
       missing: missingSkills,
       bonus: bonusSkills.slice(0, 14),
       totalJobSkills: jobSkills.size
+    },
+    skillContexts: {
+      missing: extractSkillContexts(cleanJob, missingSkills),
+      matched: extractSkillContexts(cleanJob, matchedSkills)
     },
     domainTerms: {
       matched: matchedDomainTerms,

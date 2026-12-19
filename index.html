@@ -94,6 +94,10 @@
         <button id="analyzeBtn" class="btn btn-primary btn-lg" type="button">
           Analyze Match Score
         </button>
+        <label class="live-toggle" title="Automatically recalculate match score while editing">
+          <input id="liveModeToggle" type="checkbox" checked />
+          <span>⚡ Live re-score as you edit</span>
+        </label>
       </div>
 
       <div id="errorBanner" class="error-banner" role="alert" hidden></div>
@@ -112,7 +116,10 @@
               </div>
             </div>
             <div class="score-meta">
-              <span id="scoreTierBadge" class="tier-badge">Strong Match</span>
+              <div class="score-badges">
+                <span id="scoreTierBadge" class="tier-badge">Strong Match</span>
+                <span id="scoreDeltaBadge" class="delta-badge" hidden></span>
+              </div>
               <h2>Overall Compatibility</h2>
               <p id="scoreSummaryText" class="muted"></p>
               <div class="export-actions">
@@ -164,6 +171,28 @@
             <span class="muted">Recognized skills not explicitly listed in the posting</span>
           </div>
           <div id="bonusSkillsList" class="chip-wrap"></div>
+        </article>
+
+        <article id="contextCard" class="card">
+          <div class="card-header context-header">
+            <div>
+              <h3>🔎 Keyword Context in Job Description</h3>
+              <p class="muted">Exact lines from the job posting where missing or matched skills appear (click any skill chip above to focus)</p>
+            </div>
+            <div class="context-tabs" role="tablist" aria-label="Keyword context filter">
+              <button class="btn btn-chip active" type="button" data-context-tab="missing">
+                Missing in JD
+              </button>
+              <button class="btn btn-chip" type="button" data-context-tab="matched">
+                Matched in JD
+              </button>
+            </div>
+          </div>
+          <div id="contextFilterBar" class="context-filter-bar" hidden>
+            <span id="contextFilterLabel" class="muted"></span>
+            <button id="clearContextFilterBtn" class="btn btn-ghost btn-xs" type="button">Show all</button>
+          </div>
+          <div id="contextList" class="context-list"></div>
         </article>
 
         <div class="insights-grid">
